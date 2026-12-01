@@ -1,6 +1,6 @@
 [package]
 name = "ooniauth-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [dependencies]
@@ -12,7 +12,7 @@ rand = {workspace = true}
 serde = {workspace = true}
 serde_with = "3.12.0"
 bincode = {workspace = true}
-postcard = { version = "1", features = ["alloc"] }
+postcard = {workspace = true}
 serde_bytes = "0.11.17"
 sha2 = "0.11"
 chrono = "0.4.41"
