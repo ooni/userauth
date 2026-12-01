@@ -24,8 +24,14 @@ pub fn from_pystring<T: serde::de::DeserializeOwned + Send>(
     let s = to_dser_err(py_string.to_str(py))?;
     py.detach(|| {
         let bytes = to_dser_err(BASE64_STANDARD.decode(s))?;
-        let result = postcard::from_bytes::<T>(bytes.as_ref());
-        to_dser_err(result)
+        let (value, rest) = to_dser_err(postcard::take_from_bytes::<T>(bytes.as_ref()))?;
+        // Reject trailing bytes so each value has a single valid encoding
+        if !rest.is_empty() {
+            return Err(OoniErr::DeserializationFailed {
+                reason: format!("{} unexpected trailing bytes", rest.len()),
+            });
+        }
+        Ok(value)
     })
 }
 

@@ -516,6 +516,26 @@ mod tests {
     }
 
     #[test]
+    fn test_decoding_rejects_trailing_bytes() {
+        let (mut rng, client, _server) = setup();
+        let (req, _state) = client.request(&mut rng).unwrap();
+        let req_bin = postcard::to_allocvec(&req).unwrap();
+        pyo3::Python::initialize();
+        Python::attach(|py| {
+            let valid: Py<PyString> = PyString::new(py, &BASE64_STANDARD.encode(&req_bin)).into();
+            assert!(crate::utils::from_pystring::<Request>(py, &valid).is_ok());
+
+            let mut padded = req_bin.clone();
+            padded.push(0);
+            let padded: Py<PyString> = PyString::new(py, &BASE64_STANDARD.encode(padded)).into();
+            assert!(matches!(
+                crate::utils::from_pystring::<Request>(py, &padded),
+                Err(OoniErr::DeserializationFailed { .. })
+            ));
+        });
+    }
+
+    #[test]
     fn test_encoding_verifies() {
         // Check that the string encoding still let us verify
         let (mut rng, client, server) = setup();
