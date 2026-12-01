@@ -1418,10 +1418,10 @@ name = "ooniauth_py"
 version = "0.4.0"
 dependencies = [
  "base64",
- "bincode",
  "cmz",
  "criterion",
  "ooniauth-core",
+ "postcard",
  "pprof",
  "pyo3",
  "pyo3-build-config 0.28.3",
