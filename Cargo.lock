@@ -371,9 +371,9 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "cmz"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21bfd4ce3415af3f72c16258abe92739d34ece40bdd1243fddd6b88cf56ddf63"
+checksum = "53c4d7d30c43e1c3245488a2c152f9d38cb2c8dec9c38f1f2898dd95016eea12"
 dependencies = [
  "cmz-derive",
  "ff",
@@ -394,9 +394,9 @@ dependencies = [
 
 [[package]]
 name = "cmz-core"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b89a1048c23bbdfb857e15eced177b2d1c2b75a62f5783c515ee41f491bc8236"
+checksum = "902ac46e13fe3c2ae053cb1b5d7df0ed2e20e2ca2c052f5464c6f3e6dfcca70b"
 dependencies = [
  "clap",
  "darling 0.20.11",
@@ -408,9 +408,9 @@ dependencies = [
 
 [[package]]
 name = "cmz-derive"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe8cf5cda5def4d9ac911bcfbd5dcf3723706d369b5b72f1099d9cff34652833"
+checksum = "1eb6ee124a934922f4871e4dac0b99f41005e1c5620c7cf7aa068b8db0f1a85d"
 dependencies = [
  "cmz-core",
  "darling 0.20.11",
@@ -1388,7 +1388,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "ooniauth-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bincode",
  "chrono",
