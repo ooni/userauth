@@ -31,10 +31,7 @@ pub fn from_pystring<T: DeserializeOwned + Send>(
 }
 
 /// Like [`from_pystring`], but also accepts the bincode 1 encoding used by
-/// ooniauth-py 0.3.x and earlier.
-///
-/// Only meant for long-lived keys (secret key and public parameters) that were
-/// saved before the switch to postcard. Protocol messages must not use this.
+/// ooniauth-py 0.3.1 and earlier.
 pub fn from_pystring_with_legacy<T: DeserializeOwned + Send>(
     py: Python<'_>,
     py_string: &Py<PyString>,
