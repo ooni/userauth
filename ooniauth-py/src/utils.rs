@@ -49,17 +49,15 @@ pub fn from_pystring_with_legacy<T: DeserializeOwned + Send>(
     })
 }
 
-/// Decode postcard, rejecting trailing bytes so each value has a single valid encoding
 fn decode_postcard<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
     let (value, rest) = postcard::take_from_bytes::<T>(bytes).map_err(|e| e.to_string())?;
     if !rest.is_empty() {
+        // rejecting trailing bytes so each value has a single valid encoding
         return Err(format!("{} unexpected trailing bytes", rest.len()));
     }
     Ok(value)
 }
 
-/// Decode the format written by `bincode::serialize` (bincode 1 defaults:
-/// fixed-width integers, little endian), rejecting trailing bytes
 fn decode_legacy_bincode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
     bincode::DefaultOptions::new()
         .with_fixint_encoding()
