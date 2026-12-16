@@ -34,7 +34,9 @@ class ServerState:
         r"""
         Create a new server state from base64-encoded keys
         This is meant to be used by the server, so it can store the keys somewhere and recreate the
-        state when needed
+        state when needed.
+        Keys saved by ooniauth-py 0.3.x (bincode) are also accepted; `get_secret_key` and
+        `get_public_parameters` always return the current format.
         """
 
     def get_secret_key(self) -> str: ...

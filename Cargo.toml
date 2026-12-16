@@ -10,6 +10,7 @@ resolver = "2"
 [workspace.dependencies]
 rand = "0.10"
 bincode = "1"
+postcard = { version = "1", features = ["alloc"] }
 cmz = "0.4.2"
 serde = "1.0.219"
 thiserror = "2.0.12"

@@ -8,7 +8,7 @@ use ooniauth_core::{self as ooni, PublicParameters, SecretKey};
 use pyo3::{prelude::*, types::PyString};
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pyfunction, gen_stub_pymethods};
 
-use crate::utils::{from_pystring, to_pystring};
+use crate::utils::{from_pystring, from_pystring_with_legacy, to_pystring};
 use crate::{exceptions::OoniResult, OoniErr};
 
 fn py_string_arg<'py>(
@@ -76,15 +76,17 @@ impl ServerState {
 
     /// Create a new server state from base64-encoded keys
     /// This is meant to be used by the server, so it can store the keys somewhere and recreate the
-    /// state when needed
+    /// state when needed.
+    /// Keys saved by ooniauth-py 0.3.x (bincode) are also accepted; `get_secret_key` and
+    /// `get_public_parameters` always return the current format.
     #[staticmethod]
     fn from_creds(
         py: Python<'_>,
         public_parameters: Py<PyString>,
         secret_key: Py<PyString>,
     ) -> OoniResult<Self> {
-        let pp = from_pystring(py, &public_parameters)?;
-        let sk = from_pystring(py, &secret_key)?;
+        let pp = from_pystring_with_legacy(py, &public_parameters)?;
+        let sk = from_pystring_with_legacy(py, &secret_key)?;
 
         Ok(Self {
             state: ooni::ServerState::from_creds(sk, pp),
@@ -194,8 +196,8 @@ impl ServerState {
         old_secret_key: Py<PyString>,
     ) -> OoniResult<Py<PyString>> {
         let req = from_pystring::<update::Request>(py, &req)?;
-        let old_sk = from_pystring::<SecretKey>(py, &old_secret_key)?;
-        let old_pp = from_pystring::<PublicParameters>(py, &old_public_params)?;
+        let old_sk = from_pystring_with_legacy::<SecretKey>(py, &old_secret_key)?;
+        let old_pp = from_pystring_with_legacy::<PublicParameters>(py, &old_public_params)?;
 
         let resp = py.detach(|| {
             let mut rng = rand::rng();
@@ -264,7 +266,7 @@ pub struct UserState {
 impl UserState {
     #[new]
     pub fn new(py: Python<'_>, public_params: Py<PyString>) -> OoniResult<Self> {
-        let params = from_pystring(py, &public_params)?;
+        let params = from_pystring_with_legacy(py, &public_params)?;
         Ok(Self {
             state: ooni::UserState::new(params),
             registration_client_state: None,
@@ -299,7 +301,7 @@ impl UserState {
         py: Python<'_>,
         new_public_params: Py<PyString>,
     ) -> OoniResult<()> {
-        let params = from_pystring(py, &new_public_params)?;
+        let params = from_pystring_with_legacy(py, &new_public_params)?;
         self.state.pp = params;
         Ok(())
     }
@@ -516,14 +518,122 @@ mod tests {
     }
 
     #[test]
+    fn test_decoding_rejects_trailing_bytes() {
+        let (mut rng, client, _server) = setup();
+        let (req, _state) = client.request(&mut rng).unwrap();
+        let req_bin = postcard::to_allocvec(&req).unwrap();
+        pyo3::Python::initialize();
+        Python::attach(|py| {
+            let valid: Py<PyString> = PyString::new(py, &BASE64_STANDARD.encode(&req_bin)).into();
+            assert!(crate::utils::from_pystring::<Request>(py, &valid).is_ok());
+
+            let mut padded = req_bin.clone();
+            padded.push(0);
+            let padded: Py<PyString> = PyString::new(py, &BASE64_STANDARD.encode(padded)).into();
+            assert!(matches!(
+                crate::utils::from_pystring::<Request>(py, &padded),
+                Err(OoniErr::DeserializationFailed { .. })
+            ));
+        });
+    }
+
+    // Test-only keys saved by ooniauth-py 0.3.3 (bincode 1), taken from the
+    // ooniprobe backend health check
+    const LEGACY_SECRET_KEY: &str = "AUGQSPO28+QLlf8fKhQjqAD2Ehjn0Q471Yavs7n0qsYJ0nnZ1G/Y2LqvjC3Stq0o9Ka6lB2Xq9EDIEOFhQsjbQQDAAAAAAAAAGk422WHZ5MEPCTMbaj4sDvW27Yvl+pRzDuuTasyEpIDRCEzgL3tIOErnbYtca/68gHUxIfXRCDtcSMEvxVhSAynRFLeT0pXf5fRFwX4gbzNVgvzh0MthADyh7UUPmj6BQ==";
+    const LEGACY_PUBLIC_PARAMS: &str = "AaJpxHsB+x4axWCrFxohF+ML5inYWbPbVQro9YGxb9NVAcgzlHrnd7PLfwWQe69W3ZLcGe4R/CnbFBwhCfdfvvpCAwAAAAAAAAAkAklNBr7fMUrdkeNT360ZsLTGN8A7kKMX6b60tJ5YCBLJ9QJdwnkp12VHPgND2/chraDFw8snqfq0JDZI2tJ04sqKzWi+y57qzh0HG+pkZ3xe7RceyE4isTs7ZRzriwA=";
+
+    fn pystr(py: Python<'_>, s: &str) -> Py<PyString> {
+        PyString::new(py, s).into()
+    }
+
+    #[test]
+    fn test_legacy_keys_load_and_work() {
+        pyo3::Python::initialize();
+        Python::attach(|py| {
+            let server = crate::ServerState::from_creds(
+                py,
+                pystr(py, LEGACY_PUBLIC_PARAMS),
+                pystr(py, LEGACY_SECRET_KEY),
+            )
+            .unwrap();
+
+            // Keys are re-exported in the new format
+            let pp = server.get_public_parameters(py);
+            let sk = server.get_secret_key(py);
+            assert_ne!(pp.to_str(py).unwrap(), LEGACY_PUBLIC_PARAMS);
+            assert_ne!(sk.to_str(py).unwrap(), LEGACY_SECRET_KEY);
+            let reloaded = crate::ServerState::from_creds(py, pp, sk).unwrap();
+
+            // A client given the old-format params can register with both servers
+            for server in [&server, &reloaded] {
+                let mut client =
+                    crate::UserState::new(py, pystr(py, LEGACY_PUBLIC_PARAMS)).unwrap();
+                let req = client.make_registration_request(py).unwrap();
+                let resp = server.handle_registration_request(py, req).unwrap();
+                client.handle_registration_response(py, resp).unwrap();
+            }
+        });
+    }
+
+    #[test]
+    fn test_legacy_keys_round_trip() {
+        // Keys encoded the way ooniauth-py 0.3.x did decode to the same values
+        let (_, _, server) = setup();
+        let sk = BASE64_STANDARD.encode(bincode::serialize(server.secret_key_ref()).unwrap());
+        let pp = BASE64_STANDARD.encode(bincode::serialize(server.public_parameters_ref()).unwrap());
+        pyo3::Python::initialize();
+        Python::attach(|py| {
+            let loaded = crate::ServerState::from_creds(py, pystr(py, &pp), pystr(py, &sk)).unwrap();
+            assert_eq!(
+                postcard::to_allocvec(loaded.state.secret_key_ref()).unwrap(),
+                postcard::to_allocvec(server.secret_key_ref()).unwrap()
+            );
+            assert_eq!(
+                postcard::to_allocvec(loaded.state.public_parameters_ref()).unwrap(),
+                postcard::to_allocvec(server.public_parameters_ref()).unwrap()
+            );
+        });
+    }
+
+    #[test]
+    fn test_legacy_fallback_is_keys_only() {
+        pyo3::Python::initialize();
+        Python::attach(|py| {
+            // Protocol messages in the old format are still rejected
+            let (mut rng, client, _) = setup();
+            let (req, _) = client.request(&mut rng).unwrap();
+            let old_req = BASE64_STANDARD.encode(bincode::serialize(&req).unwrap());
+            assert!(matches!(
+                crate::utils::from_pystring::<Request>(py, &pystr(py, &old_req)),
+                Err(OoniErr::DeserializationFailed { .. })
+            ));
+
+            // Keys that are neither format fail, and report both errors
+            let mut padded = BASE64_STANDARD.decode(LEGACY_SECRET_KEY).unwrap();
+            padded.push(0);
+            let err = crate::ServerState::from_creds(
+                py,
+                pystr(py, LEGACY_PUBLIC_PARAMS),
+                pystr(py, &BASE64_STANDARD.encode(padded)),
+            )
+            .err()
+            .unwrap();
+            let OoniErr::DeserializationFailed { reason } = err else {
+                panic!("unexpected error: {err:?}")
+            };
+            assert!(reason.contains("postcard") && reason.contains("bincode"), "{reason}");
+        });
+    }
+
+    #[test]
     fn test_encoding_verifies() {
         // Check that the string encoding still let us verify
         let (mut rng, client, server) = setup();
         let (req, _state) = client.request(&mut rng).unwrap();
-        let req_bin = bincode::serialize(&req).unwrap();
+        let req_bin = postcard::to_allocvec(&req).unwrap();
         let req_str = BASE64_STANDARD.encode(req_bin);
         let req_bin = BASE64_STANDARD.decode(req_str).unwrap();
-        let req = bincode::deserialize::<Request>(&req_bin).unwrap();
+        let req = postcard::from_bytes::<Request>(&req_bin).unwrap();
         assert!(server.open_registration(req).is_ok());
     }
 

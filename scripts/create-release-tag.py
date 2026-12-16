@@ -35,12 +35,28 @@ def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     )
 
 
-def version_tuple(v: str) -> tuple[int, ...]:
-    """Numeric dotted version -> tuple for lexicographic compare"""
-    parts = v.strip().strip("v").split(".")
-    if not parts or any(not p.isdigit() for p in parts):
-        raise ValueError(f"expected dotted numeric version, got {v}")
-    return tuple(int(p) for p in parts)
+# Pre-release phases in ascending order. A final release sorts after all of them.
+PRE_RELEASE_RANK = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "rc": 2}
+FINAL_RANK = len(set(PRE_RELEASE_RANK.values()))
+
+# Matches both Cargo/semver ("0.4.0-alpha.1") and PEP 440 ("0.4.0a1") forms
+VERSION_RE = re.compile(
+    r"^v?(?P<release>\d+(?:\.\d+)*)"
+    r"(?:-?(?P<phase>alpha|beta|rc|a|b)\.?(?P<num>\d+))?$"
+)
+
+
+def version_tuple(v: str) -> tuple:
+    """Version string -> tuple for comparison, pre-releases sort before final"""
+    m = VERSION_RE.match(v.strip())
+    if not m:
+        raise ValueError(
+            f"expected a version like 1.2.3, 1.2.3-alpha.1 or 1.2.3a1, got {v}"
+        )
+    release = tuple(int(p) for p in m["release"].split("."))
+    if m["phase"] is None:
+        return (release, FINAL_RANK, 0)
+    return (release, PRE_RELEASE_RANK[m["phase"]], int(m["num"]))
 
 
 def parse_cargo_version(cargo_toml: Path) -> str:
@@ -80,10 +96,6 @@ def tag_exists_remote(tag: str) -> bool:
     return bool(out.stdout.strip())
 
 
-def vstr(v_tuple: tuple[int, ...]) -> str:
-    return ".".join(map(str, v_tuple))
-
-
 def main() -> None:
     current_branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     commit_sha = git("rev-parse", "--short", "HEAD").stdout.strip()
@@ -121,20 +133,22 @@ def main() -> None:
         sys.exit(1)
 
     try:
-        local_version = version_tuple(local_version)
-        pypi_version = version_tuple(pypi_version)
+        local_key = version_tuple(local_version)
+        pypi_key = version_tuple(pypi_version)
     except ValueError as e:
         eprint(f"Error: {e}")
         sys.exit(1)
 
-    if local_version <= pypi_version:
+    if local_key <= pypi_key:
         eprint(
             f"{RED}ERROR{RESET}: Local ooniauth-py version must be greater than PyPI, "
             "bump ooniauth-py/Cargo.toml before releasing.",
         )
-        eprint(f"  Local: {vstr(local_version)}")
-        eprint(f"  PyPI:  {vstr(pypi_version)}")
+        eprint(f"  Local: {local_version}")
+        eprint(f"  PyPI:  {pypi_version}")
         sys.exit(1)
+
+    is_pre_release = local_key[1] != FINAL_RANK
 
     print("Version number OK!")
 
@@ -147,8 +161,14 @@ def main() -> None:
     else:
         print(f"  Branch:         {RED}{current_branch} (WARNING: not main){RESET}")
     print(f"  Commit:         {commit_sha}")
-    print(f"  ooniauth-py:    {vstr(local_version)} (PyPI: {vstr(pypi_version)})")
+    print(f"  ooniauth-py:    {local_version} (PyPI: {pypi_version})")
     print()
+    if is_pre_release:
+        print(
+            f"  {YELLOW}NOTE: {local_version} is a pre-release. pip only installs it "
+            f"when pinned exactly or with --pre. The GitHub release is not marked "
+            f"as pre-release automatically, mark it by hand.{RESET}"
+        )
     if current_branch != "main":
         print(
             f"  {YELLOW}WARNING: current branch is '{current_branch}' (not main): "
